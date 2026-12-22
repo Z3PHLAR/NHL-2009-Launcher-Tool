@@ -1,7 +1,7 @@
 # NHL-2009-Launcher-Tool
 Unofficial launcher for NHL 09 on PC. Adds modern resolutions and refresh rates (4K, 240Hz and up), true widescreen, anti-aliasing, sharper textures, and Xbox/PlayStation button layouts.
 
-<img width="756" height="635" alt="image" src="https://github.com/user-attachments/assets/b1c7f892-49c3-41fd-b95f-cc82469745c8" />
+<img width="776" height="649" alt="image" src="https://github.com/user-attachments/assets/507a4135-3b1b-4013-a46d-0de66fc8f577" />
 
 
 # NHL 09 Launcher
@@ -9,6 +9,7 @@ Unofficial launcher for NHL 09 on PC. Adds modern resolutions and refresh rates 
 An unofficial launcher that brings the PC version of NHL 09 up to date for modern monitors and controllers.
 
 ## Features
+- Dynasty Mode Cap Removal Option
 - Any resolution and refresh rate Windows offers for your main monitor, including 4K and 240Hz
 - True widescreen that shows more of the rink instead of stretching the picture, or classic 4:3
 - Anti-aliasing up to 8x and 16x anisotropic filtering
