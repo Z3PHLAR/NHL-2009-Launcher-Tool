@@ -10,7 +10,7 @@
 //  - Texture filtering: ordinary (linear) filtering is raised to 16x anisotropic.
 //  - Controllers: pads missing from the game's 2008 list get a layout where Xbox pads have B as accept.
 //
-// Command line: --play | --apply | --restore   [--mode 3840x2160@60] [--novsync] [--pad xbox|playstation|original] [--aa 0|2|4|8] [--no-af] [--game "Z:\NHL 09"]
+// Command line: --play | --apply | --restore   [--mode 3840x2160@60] [--novsync] [--pad xbox|playstation|original] [--aa 0|2|4|8] [--no-af] [--no-cap] [--game "Z:\NHL 09"]
 using System;
 using System.Collections.Generic;
 using System.Diagnostics;
@@ -261,7 +261,7 @@ static class Game
     {
         Apply(s.Folder, s.Mode, s.Vsync, s.Samples);
         Start(s.Folder);
-        LiveFixes.Run(s.Mode.IsWide ? (float)s.Mode.W / s.Mode.H : 0, s.Pad, s.Anisotropic);
+        LiveFixes.Run(s.Mode.IsWide ? (float)s.Mode.W / s.Mode.H : 0, s.Pad, s.Anisotropic, s.NoCap);
     }
 
     static void Start(string dir)
@@ -314,7 +314,7 @@ static class LiveFixes
 
     // The controller fix has to be in before the game looks for controllers, so it goes in as soon as
     // the process exists. The camera fix waits for the window, when the game's code is fully loaded.
-    public static void Run(float aspect, string pad, bool anisotropic)
+    public static void Run(float aspect, string pad, bool anisotropic, bool noCap)
     {
         bool padDone = pad == "original";
         var clock = Stopwatch.StartNew();
@@ -325,8 +325,9 @@ static class LiveFixes
                 {
                     if (!padDone) padDone = PatchPad(p.Id, pad == "xbox");
                     if (p.MainWindowHandle == IntPtr.Zero) continue;
-                    PatchCode(p.Id, aspect, anisotropic);
+                    bool capDone = PatchCode(p.Id, aspect, anisotropic, noCap);
                     if (!padDone) throw new Exception("The controller button layout could not be turned on, so the buttons will be the game's own.");
+                    if (!capDone) throw new Exception("The salary cap could not be turned off, so Dynasty Mode will use the normal one.");
                     return;
                 }
             System.Threading.Thread.Sleep(5);
@@ -401,7 +402,21 @@ static class LiveFixes
         return ReadProcessMemory(h, new IntPtr(address), data, new IntPtr(size), out n) ? data : new byte[size];
     }
 
-    static void PatchCode(int pid, float aspect, bool anisotropic)
+    // Dynasty Mode's salary cap: { address, the game's code, its replacement }. Only the upper limit goes;
+    // the team minimum and the limits for one player stay. Computer teams still plan their signings with
+    // the normal cap (that code, at 0x653ABD, is left alone), so they do not run up huge payrolls.
+    static readonly string[][] CapCode = {
+        new[] { "5EF0A0", "E8 DB 8F EC FF 8B C8 E8 34 90 EC FF 8B 40 34 C3", "B8 60 43 99 3B C3" }, // the cap the menus show and check: $999.9M
+        new[] { "6297C7", "0F 9E C0", "B0 01 90" },                 // signing a player: always affordable
+        new[] { "62A74E", "3B 4E 34 7F 02 B3 01", "3B 4E 34 90 90" }, // is the team within the cap
+        new[] { "641795", "3B C7 7E 0A", "3B C7 EB" },              // roster check
+        new[] { "644F55", "3B C6 7E 0A", "3B C6 EB" },              // roster check
+        new[] { "6362B6", "8B 40 34 3B C8 8B 4C 24", "8B 40 34 EB 2D" }, // trades: skip to "accepted"
+        new[] { "65FDFA", "3B 44 24 20 0F 8E 66 02 00 00", "3B 44 24 20 90 E9" } }; // no dropping players to get under the cap
+    static byte[] Hex(string s) { return s.Split(' ').Select(b => Convert.ToByte(b, 16)).ToArray(); }
+
+    // False if the salary cap was meant to be turned off but could not be.
+    static bool PatchCode(int pid, float aspect, bool anisotropic, bool noCap)
     {
         const string Failed = "The launcher's picture fixes could not be turned on. ";
         IntPtr h = OpenProcess(0x0C38, false, pid); // query, suspend, and memory operation/read/write
@@ -418,6 +433,8 @@ static class LiveFixes
                     known &= c[0] == 0xFF && c[1] >= 0x90 && c[1] <= 0x97 && BitConverter.ToInt32(c, 2) == 0x114;
                 }
             if (!known) throw new Exception(Failed + "This version of the game is different from the one supported.");
+
+            bool cap = noCap && CapCode.All(c => { byte[] old = Hex(c[1]); return Read(h, Convert.ToInt32(c[0], 16), old.Length).SequenceEqual(old); });
 
             IntPtr n, cave = VirtualAllocEx(h, IntPtr.Zero, new IntPtr(4096), 0x3000, 0x40);
             if (cave == IntPtr.Zero) throw new Exception(Failed);
@@ -438,8 +455,10 @@ static class LiveFixes
                     foreach (int call in SamplerCalls)
                         ok &= WriteCode(h, call, Call(call, sampler).Concat(nop).ToArray());
                 if (!ok) throw new Exception(Failed);
+                if (cap) foreach (string[] c in CapCode) cap &= WriteCode(h, Convert.ToInt32(c[0], 16), Hex(c[2]));
             }
             finally { NtResumeProcess(h); }
+            return cap || !noCap;
         }
         finally { CloseHandle(h); }
     }
@@ -457,7 +476,7 @@ static class LiveFixes
 class Settings
 {
     static readonly string FilePath = Path.Combine(AppDomain.CurrentDomain.BaseDirectory, "NHL09Launcher.ini");
-    public string Folder; public Mode Mode; public bool Vsync = true, Anisotropic = true; public string Pad = "xbox"; // or playstation, original
+    public string Folder; public Mode Mode; public bool Vsync = true, Anisotropic = true, NoCap; public string Pad = "xbox"; // or playstation, original
     public int Samples = 4; // anti-aliasing: 0, 2, 4 or 8
 
     public static int ParseSamples(string v) { return v == "0" ? 0 : v == "2" ? 2 : v == "8" ? 8 : 4; }
@@ -477,6 +496,7 @@ class Settings
                     case "vsync": s.Vsync = v != "false"; break;
                     case "aa": s.Samples = ParseSamples(v); break;
                     case "af": s.Anisotropic = v != "false"; break;
+                    case "nocap": s.NoCap = v == "true"; break;
                     case "xboxpad": if (v == "false") s.Pad = "original"; break; // written by earlier versions
                     case "pad": s.Pad = ParsePad(v); break;
                 }
@@ -493,7 +513,7 @@ class Settings
     }
     public void Save()
     {
-        File.WriteAllLines(FilePath, new[] { "folder=" + Folder, "mode=" + Mode, "vsync=" + (Vsync ? "true" : "false"), "pad=" + Pad, "aa=" + Samples, "af=" + (Anisotropic ? "true" : "false") });
+        File.WriteAllLines(FilePath, new[] { "folder=" + Folder, "mode=" + Mode, "vsync=" + (Vsync ? "true" : "false"), "pad=" + Pad, "aa=" + Samples, "af=" + (Anisotropic ? "true" : "false"), "nocap=" + (NoCap ? "true" : "false") });
     }
 }
 
@@ -736,6 +756,7 @@ class MainForm : Form
     readonly Dropdown size = new Dropdown { AccessibleName = "Resolution" }, rate = new Dropdown { AccessibleName = "Refresh rate" };
     readonly Switch vsync = new Switch { Text = "VSync (caps frame rate at refresh rate)" };
     readonly Switch af = new Switch { Text = "Sharper textures at an angle (16x)" };
+    readonly Switch cap = new Switch { Text = "No salary cap (Dynasty Mode)" };
     readonly Choice[] pad = new[] { "Xbox", "PlayStation", "Original" }.Select(t => new Choice { Text = t }).ToArray();
     readonly Label folder = new Label { AutoEllipsis = true, TextAlign = ContentAlignment.MiddleLeft }, note = new Label();
     readonly ToolTip tips = new ToolTip();
@@ -750,7 +771,7 @@ class MainForm : Form
         Caption("Picture", 32, 196); Row("Picture", 32, 218, 332, 36, wide, classic);
         Caption("Resolution", 32, 268); Add(size, 32, 290, 206, 36);
         Caption("Refresh rate", 250, 268); Add(rate, 250, 290, 114, 36);
-        Caption("Monitor: " + Display.MainMonitor(), 32, 338);
+        Caption("Monitor: " + Display.MainMonitor(), 32, 338); Add(cap, 32, 360, 332, 28);
         Caption("Anti-aliasing", 396, 196); Row("Anti-aliasing", 396, 218, 332, 36, aa);
         Add(af, 396, 262, 332, 28); Add(vsync, 396, 292, 332, 28); Caption("Controller buttons", 396, 330); Row("Controller buttons", 396, 352, 332, 36, pad);
         note.ForeColor = Theme.Soft; note.Font = Theme.Text(14); Add(note, 32, 402, 696, 46);
@@ -762,7 +783,7 @@ class MainForm : Form
         Link("Splinterice: arenas, ice, jerseys and rosters", "https://splinterice.com/files/category/57-ea-nhl-09/", 396, 332);
 
         aa[s.Samples == 0 ? 0 : s.Samples == 2 ? 1 : s.Samples == 8 ? 3 : 2].Checked = true;
-        af.Checked = s.Anisotropic; pad[s.Pad == "xbox" ? 0 : s.Pad == "playstation" ? 1 : 2].Checked = true;
+        af.Checked = s.Anisotropic; cap.Checked = s.NoCap; pad[s.Pad == "xbox" ? 0 : s.Pad == "playstation" ? 1 : 2].Checked = true;
         wide.Checked = s.Mode == null || !s.Mode.Is43; classic.Checked = !wide.Checked;
         FillSizes();
         wide.CheckedChanged += delegate { FillSizes(); };
@@ -866,7 +887,7 @@ class MainForm : Form
     {
         NeedFolder();
         if (size.SelectedItem == null || rate.SelectedItem == null) throw new Exception("Choose a resolution and refresh rate first.");
-        s.Mode = Selected(); s.Vsync = vsync.Checked; s.Pad = pad[1].Checked ? "playstation" : pad[2].Checked ? "original" : "xbox"; s.Anisotropic = af.Checked; s.Samples = aa[0].Checked ? 0 : 1 << Array.FindIndex(aa, a => a.Checked); s.Save();
+        s.Mode = Selected(); s.Vsync = vsync.Checked; s.Pad = pad[1].Checked ? "playstation" : pad[2].Checked ? "original" : "xbox"; s.Anisotropic = af.Checked; s.NoCap = cap.Checked; s.Samples = aa[0].Checked ? 0 : 1 << Array.FindIndex(aa, a => a.Checked); s.Save();
     }
 }
 
@@ -891,6 +912,7 @@ static class Program
                     case "--novsync": s.Vsync = false; break;
                     case "--pad": s.Pad = Settings.ParsePad(args[++i]); break;
                     case "--no-af": s.Anisotropic = false; break;
+                    case "--no-cap": s.NoCap = true; break;
                     case "--mode": case "--game": case "--aa":
                         if (i + 1 >= args.Length) throw new Exception(args[i] + " needs a value.");
                         if (args[i] == "--mode") s.Mode = Mode.Parse(args[++i]); else if (args[i] == "--aa") s.Samples = Settings.ParseSamples(args[++i]); else s.Folder = args[++i];
