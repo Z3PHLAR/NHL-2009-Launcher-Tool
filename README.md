@@ -1,7 +1,7 @@
 # NHL-2009-Launcher-Tool
 Unofficial launcher for NHL 09 on PC. Adds modern resolutions and refresh rates (4K, 240Hz and up), true widescreen, anti-aliasing, sharper textures, and Xbox/PlayStation button layouts.
 
-<img width="776" height="649" alt="image" src="https://github.com/user-attachments/assets/507a4135-3b1b-4013-a46d-0de66fc8f577" />
+<img width="776" height="649" alt="The launcher window" src="screenshot.png" />
 
 
 # NHL 09 Launcher
@@ -9,7 +9,8 @@ Unofficial launcher for NHL 09 on PC. Adds modern resolutions and refresh rates 
 An unofficial launcher that brings the PC version of NHL 09 up to date for modern monitors and controllers.
 
 ## Features
-- Dynasty Mode Cap Removal Option
+- Dynasty Mode: turn off the salary cap, the salary minimum, or both
+- Works with ReShade (fixes matches freezing while they load)
 - Any resolution and refresh rate Windows offers for your main monitor, including 4K and 240Hz
 - True widescreen that shows more of the rink instead of stretching the picture, or classic 4:3
 - Anti-aliasing up to 8x and 16x anisotropic filtering
@@ -30,6 +31,8 @@ An unofficial launcher that brings the PC version of NHL 09 up to date for moder
 - Menus stay at 800x600. Your chosen resolution applies to matches.
 - If matches run too fast, use 60 Hz with VSync on.
 - If effects go missing or the game won't start, lower anti-aliasing or turn it off.
+- For ReShade, choose **DirectX 9** when its setup asks, and always start the game with the launcher's **PLAY** button. If depth effects such as ambient occlusion don't work, turn anti-aliasing off.
+- The salary switches may affect computer teams too. The limits for a single player and the smallest roster size stay.
 - If your PlayStation controller runs through Steam or DS4Windows, try the Xbox layout.
 - If the game is in Program Files, you may need to run the launcher as administrator.
 - Windows or your antivirus may show a warning, because the launcher is unsigned and changes the game's memory while it runs. The full source code is here to read.
